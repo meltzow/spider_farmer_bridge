@@ -7,7 +7,7 @@ import os
 import ssl
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryNotReady
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import config_validation as cv
@@ -19,6 +19,7 @@ from . import preserve
 from .cert_manager import ensure_certs, cert_paths, upstream_ca_path
 from .const import (
     DOMAIN, CONF_LISTEN_PORT, CONF_UPSTREAM_HOST, CONF_UPSTREAM_PORT,
+    CONF_TRANSPORT, CONF_SOURCE_ENTRY, TRANSPORT_CLOUD_ACCOUNT,
     DEFAULT_LISTEN_PORT, DEFAULT_UPSTREAM_HOST, DEFAULT_UPSTREAM_PORT,
     CONF_ALLOW_CONTROL, CONF_AI_LEARN, DEFAULT_AI_LEARN,
     CONF_AI_STORE, DEFAULT_AI_STORE,
@@ -154,18 +155,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _seed_component_decisions(hass, entry)
 
     cfg = {**entry.data, **(entry.options or {})}
+    cloud_account = entry.data.get(CONF_TRANSPORT) == TRANSPORT_CLOUD_ACCOUNT
+    source_entry = None
+    if cloud_account:
+        source_entry = hass.config_entries.async_get(entry.data.get(CONF_SOURCE_ENTRY))
+        if source_entry is None or source_entry.domain != "spider_farmer":
+            raise ConfigEntryNotReady("Existing Spider Farmer account entry is missing")
     listen_port   = int(cfg.get(CONF_LISTEN_PORT,   DEFAULT_LISTEN_PORT))
     upstream_host =     cfg.get(CONF_UPSTREAM_HOST, DEFAULT_UPSTREAM_HOST)
     upstream_port = int(cfg.get(CONF_UPSTREAM_PORT, DEFAULT_UPSTREAM_PORT))
 
     # ── Bundled certs ──────────────────────────────────────────────────────
-    try:
-        cert_dir = await hass.async_add_executor_job(ensure_certs, hass.config.config_dir)
-    except Exception as exc:
-        _LOGGER.error("Spider Farmer Bridge: cert setup failed: %s", exc)
-        return False
-
-    server_cert, server_key, ca_cert = cert_paths(cert_dir)
+    if cloud_account:
+        server_cert = server_key = ca_cert = None
+    else:
+        try:
+            cert_dir = await hass.async_add_executor_job(ensure_certs, hass.config.config_dir)
+        except Exception as exc:
+            _LOGGER.error("Spider Farmer Bridge: cert setup failed: %s", exc)
+            return False
+        server_cert, server_key, ca_cert = cert_paths(cert_dir)
 
     # ── Bundled automation blueprint ──────────────────────────────────────
     # HA doesn't read blueprints shipped inside a custom integration, so copy
@@ -223,7 +232,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         },
     }
     proxy = MITMProxy(config=proxy_config, mqtt_client=bus, config_path=None)
-    proxy.allow_control = bool(cfg.get(CONF_ALLOW_CONTROL, False))
+    proxy.allow_control = False if cloud_account else bool(cfg.get(CONF_ALLOW_CONTROL, False))
     proxy.block_cloud = bool(cfg.get(CONF_BLOCK_CLOUD, False))
     proxy.offline_timeout = float(cfg.get(CONF_OFFLINE_TIMEOUT, DEFAULT_OFFLINE_TIMEOUT) or 0)
     bus.proxy = proxy
@@ -406,57 +415,58 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _run_when_ha_started(hass, entry, _start_timelapse)
         entry.async_on_unload(timelapse.cancel_all)
 
-    # ── TLS server context (blocking load in executor) ────────────────────
-    def _build_ssl_ctx():
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        ctx.load_cert_chain(certfile=server_cert, keyfile=server_key)
-        return ctx
+    if cloud_account:
+        from .cloud_transport import run_cloud_account
+        cloud_task = asyncio.create_task(run_cloud_account(bus, proxy, source_entry))
+        hass.data[DOMAIN][entry.entry_id][DATA_PROXY_TASK] = cloud_task
+        _LOGGER.info("Spider Farmer Bridge: cloud MQTT read-only prototype started")
+    else:
+        # ── TLS listener remains the existing default transport ──────────
+        def _build_ssl_ctx():
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            ctx.load_cert_chain(certfile=server_cert, keyfile=server_key)
+            return ctx
 
-    server_ssl_ctx = await hass.async_add_executor_job(_build_ssl_ctx)
-
-    # ── Bind synchronously, then hand off the serve loop ─────────────────
-    stop_event = asyncio.Event()
-    try:
-        server = await asyncio.start_server(
-            proxy.handle_client,
-            host="0.0.0.0",
-            port=listen_port,
-            ssl=server_ssl_ctx,
-            reuse_address=True,   # rebind cleanly on reload (3.19.94)
-        )
-    except OSError as exc:
-        _LOGGER.error(
-            "Spider Farmer Bridge: cannot bind port %d — %s", listen_port, exc
-        )
-        await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-        hass.data[DOMAIN].pop(entry.entry_id, None)
-        return False
-
-    _LOGGER.info("Spider Farmer Bridge: listening on port %d", listen_port)
-
-    async def _run_proxy() -> None:
-        poll_task = asyncio.create_task(proxy.config_poll_loop())
-        sweep_task = asyncio.create_task(proxy.offline_sweep_loop())
+        server_ssl_ctx = await hass.async_add_executor_job(_build_ssl_ctx)
+        stop_event = asyncio.Event()
         try:
-            async with server:
-                await stop_event.wait()
-        finally:
-            for _t in (poll_task, sweep_task):
-                _t.cancel()
-                try:
-                    await _t
-                except asyncio.CancelledError:
-                    pass
-        _LOGGER.info("Spider Farmer Bridge: stopped")
+            server = await asyncio.start_server(
+                proxy.handle_client,
+                host="0.0.0.0",
+                port=listen_port,
+                ssl=server_ssl_ctx,
+                reuse_address=True,
+            )
+        except OSError as exc:
+            _LOGGER.error("Spider Farmer Bridge: cannot bind port %d — %s", listen_port, exc)
+            await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+            hass.data[DOMAIN].pop(entry.entry_id, None)
+            return False
 
-    proxy_task = asyncio.ensure_future(_run_proxy())
+        _LOGGER.info("Spider Farmer Bridge: listening on port %d", listen_port)
 
-    hass.data[DOMAIN][entry.entry_id].update({
-        DATA_PROXY_TASK: proxy_task,
-        "stop_event":    stop_event,
-        "server":        server,
-    })
+        async def _run_proxy() -> None:
+            poll_task = asyncio.create_task(proxy.config_poll_loop())
+            sweep_task = asyncio.create_task(proxy.offline_sweep_loop())
+            try:
+                async with server:
+                    await stop_event.wait()
+            finally:
+                for _t in (poll_task, sweep_task):
+                    _t.cancel()
+                    try:
+                        await _t
+                    except asyncio.CancelledError:
+                        pass
+            _LOGGER.info("Spider Farmer Bridge: stopped")
+
+        proxy_task = asyncio.ensure_future(_run_proxy())
+        hass.data[DOMAIN][entry.entry_id].update({
+            DATA_PROXY_TASK: proxy_task,
+            "stop_event": stop_event,
+            "server": server,
+        })
 
     # Remove the card's internal "Apply" write-channel entities left over
     # from older versions. Saves now go through the sf.apply_bundle service,
@@ -1881,6 +1891,9 @@ def _ai_settings(cfg: dict) -> tuple[bool, bool, float, list]:
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Apply option changes live without reloading the integration."""
     data = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
+    if entry.data.get(CONF_TRANSPORT) == TRANSPORT_CLOUD_ACCOUNT:
+        await hass.config_entries.async_reload(entry.entry_id)
+        return
     proxy: MITMProxy | None = data.get(DATA_PROXY)
     bus = data.get(DATA_BUS)
     if proxy is None:

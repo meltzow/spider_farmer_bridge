@@ -9,6 +9,9 @@ from homeassistant.helpers import selector
 
 from .const import (
     DOMAIN,
+    CONF_TRANSPORT,
+    CONF_SOURCE_ENTRY,
+    TRANSPORT_CLOUD_ACCOUNT,
     CONF_LISTEN_PORT,
     CONF_UPSTREAM_HOST,
     CONF_UPSTREAM_PORT,
@@ -159,6 +162,10 @@ class SfBridgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
 
+        return self.async_show_menu(step_id="user", menu_options=["proxy", "cloud_account"])
+
+    async def async_step_proxy(self, user_input=None):
+
         if user_input is not None:
             return self.async_create_entry(
                 title="Spider Farmer Bridge",
@@ -166,9 +173,30 @@ class SfBridgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             )
 
         return self.async_show_form(
-            step_id="user",
+            step_id="proxy",
             data_schema=_base_schema({}),
             description_placeholders={"port": str(DEFAULT_LISTEN_PORT)},
+        )
+
+    async def async_step_cloud_account(self, user_input=None):
+        entries = [
+            e for e in self.hass.config_entries.async_entries("spider_farmer")
+            if e.data.get("mqtt_username") and e.data.get("devices")
+        ]
+        choices = {e.entry_id: e.title for e in entries}
+        if not choices:
+            return self.async_abort(reason="no_account_source")
+        if user_input is not None:
+            source_id = user_input[CONF_SOURCE_ENTRY]
+            if source_id not in choices:
+                return self.async_abort(reason="no_account_source")
+            return self.async_create_entry(
+                title="Spider Farmer Bridge (Cloud MQTT prototype)",
+                data={CONF_TRANSPORT: TRANSPORT_CLOUD_ACCOUNT, CONF_SOURCE_ENTRY: source_id},
+            )
+        return self.async_show_form(
+            step_id="cloud_account",
+            data_schema=vol.Schema({vol.Required(CONF_SOURCE_ENTRY): vol.In(choices)}),
         )
 
     @staticmethod
@@ -318,6 +346,18 @@ class SfBridgeOptionsFlow(config_entries.OptionsFlow):
             return self.async_create_entry(
                 title="",
                 data={**(self._entry.options or {}), **user_input},
+            )
+
+        if self._entry.data.get(CONF_TRANSPORT) == TRANSPORT_CLOUD_ACCOUNT:
+            return self.async_show_form(
+                step_id="settings",
+                data_schema=vol.Schema({
+                    vol.Required(CONF_KEEP_OFFLINE, default=current.get(CONF_KEEP_OFFLINE, True)): bool,
+                    vol.Required(
+                        CONF_PRESERVE_ON_REMOVE,
+                        default=current.get(CONF_PRESERVE_ON_REMOVE, True),
+                    ): bool,
+                }),
             )
 
         # Ports + Spider Farmer cloud host/port (host/port are read-only).

@@ -1,5 +1,8 @@
 """Constants for Spider Farmer Bridge."""
 DOMAIN             = "sf"
+CONF_TRANSPORT = "transport"
+CONF_SOURCE_ENTRY = "source_entry_id"
+TRANSPORT_CLOUD_ACCOUNT = "cloud_account"
 CONF_LISTEN_PORT   = "listen_port"
 CONF_UPSTREAM_HOST = "upstream_host"
 CONF_UPSTREAM_PORT = "upstream_port"

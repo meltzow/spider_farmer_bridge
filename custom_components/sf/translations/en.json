@@ -3,6 +3,20 @@
     "step": {
       "user": {
         "title": "Spider Farmer Bridge",
+        "menu_options": {
+          "proxy": "Controller TLS proxy",
+          "cloud_account": "Cloud MQTT (existing Spider Farmer login; read-only prototype)"
+        }
+      },
+      "cloud_account": {
+        "title": "Cloud MQTT prototype",
+        "description": "Uses the login already stored by the Spider Farmer integration in this Home Assistant instance. The Bridge does not copy account credentials. Device control stays disabled.",
+        "data": {
+          "source_entry_id": "Existing Spider Farmer account"
+        }
+      },
+      "proxy": {
+        "title": "Spider Farmer Bridge",
         "description": "Intercepts Spider Farmer GGS Controller traffic and exposes devices natively in Home Assistant. TLS certificates are bundled — no manual setup needed.\n\nMake sure the proxy listen port is redirected from your GGS Controllers to this HA instance.",
         "data": {
           "listen_port": "Proxy listen port",
@@ -15,7 +29,8 @@
       }
     },
     "abort": {
-      "already_configured": "Spider Farmer Bridge is already configured."
+      "already_configured": "Spider Farmer Bridge is already configured.",
+      "no_account_source": "First configure the existing Spider Farmer integration in this Home Assistant instance."
     }
   },
   "options": {

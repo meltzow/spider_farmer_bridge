@@ -1,8 +1,8 @@
 # Account MQTT prototype (local proof only)
 
-This branch has a small account-MQTT input that feeds the Bridge's existing
-controller decoder. It does not yet add a Home Assistant config-flow option or
-replace the Bridge's TLS proxy. The default probe is read-only.
+This branch has an account-MQTT input that feeds the Bridge's existing
+controller decoder. The TLS proxy remains the default. Cloud MQTT is an
+alternative, read-only Home Assistant setup option for PS5 devices.
 
 It reuses the saved credentials and PS5 device list from an existing
 `spider_farmer` Home Assistant test entry. Keep that `.storage/core.config_entries`
@@ -26,6 +26,16 @@ disabled. It sends `setConfigField ["plan", "enabled"] = 0` once, requires a
 successful response, and confirms that a subsequent full plan read is
 unchanged. It does **not** prove that an actual plan transition works.
 
-Next integration step: make the account MQTT connection a selectable Bridge
-transport, with a native email-code login flow and a command sender shared by
-the existing entity layer. The proxy mode must keep its current behavior.
+## Home Assistant prototype
+
+Install this fork's `custom_components/sf` alongside an already configured
+`custom_components/spider_farmer` integration. Add **Spider Farmer Bridge** in
+Settings → Devices & Services, choose **Cloud MQTT (existing Spider Farmer
+login; read-only prototype)**, and select the existing account entry. The
+Bridge stores only that entry's ID. It creates its normal native entities from
+incoming controller frames and does not open a TLS proxy listener. Device
+commands remain blocked, even if a service is called directly.
+
+The cloud mode currently supports PS5 devices and depends on the existing
+integration for login/reauthentication. Native email-code login, independent
+account management, broader device support, and writes from HA are later work.

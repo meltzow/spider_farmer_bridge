@@ -6,8 +6,10 @@ smallest reusable seam for testing account-authenticated controller frames.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import copy
+import logging
 import ssl
 import uuid
 from dataclasses import dataclass
@@ -21,6 +23,7 @@ BROKER = "sf.mqtt.spider-farmer.com"
 PORT = 8883
 CA_FILE = Path(__file__).parent / "upstream_ca" / "upstream_ca.pem"
 READ_METHODS = ("getDevSta", "getSysSta", "getConfigFile", "getGgsDev")
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, repr=False)
@@ -67,7 +70,7 @@ class CloudSession(ProxySession):
 
     async def inject(self, payload: dict) -> None:
         """Prototype permits status reads only; no controller settings change."""
-        if payload.get("method") not in READ_METHODS:
+        if not str(payload.get("method", "")).startswith("get"):
             raise PermissionError("Cloud transport prototype is read-only")
         await self._cloud_client.publish(self.device.down_topic, json.dumps(payload))
 
@@ -113,7 +116,6 @@ async def probe_account(
     verify_noop_write: bool = False,
 ) -> tuple[CloudSession, set[str], bool]:
     """One-shot local proof: subscribe, poll, and feed the Bridge decoder."""
-    import asyncio
     import aiomqtt
 
     methods: set[str] = set()
@@ -172,3 +174,72 @@ async def probe_account(
                         raise RuntimeError("Plan changed after the no-op write")
                     return session, methods, True
     raise TimeoutError("No classified device with configuration response")
+
+
+async def run_cloud_account(bus: Any, proxy: Any, source_entry: Any) -> None:
+    """Keep the Bridge bus fed from an existing HA account entry (PS5 only)."""
+    import aiomqtt
+
+    while True:
+        sessions: dict[str, CloudSession] = {}
+        poll_tasks: list[asyncio.Task] = []
+        try:
+            data = source_entry.data
+            devices = [
+                CloudDevice(raw["deviceSerialnum"], raw["productType"])
+                for raw in data.get("devices", [])
+                if raw.get("productType") == "SF-GGS-PS5"
+            ]
+            if not devices:
+                raise ValueError("No PS5 in the selected Spider Farmer account")
+            async with aiomqtt.Client(
+                BROKER,
+                PORT,
+                username=data["mqtt_username"],
+                password=data["mqtt_password"],
+                identifier=f"sfbridge_ha_{uuid.uuid4().hex[:12]}",
+                tls_context=verified_tls_context(),
+            ) as client:
+                for device in devices:
+                    session = CloudSession(device, str(data["user_id"]), bus, client)
+                    sessions[device.up_topic] = session
+                    proxy._sessions[session.mac] = session
+                    await client.subscribe(device.up_topic)
+                poll_tasks = [
+                    asyncio.create_task(proxy.config_poll_loop()),
+                    asyncio.create_task(proxy.offline_sweep_loop()),
+                ]
+                for session in sessions.values():
+                    for _ in range(3):
+                        await session.request("getDevSta")
+                configured: set[str] = set()
+                online: set[str] = set()
+                async for message in client.messages:
+                    session = sessions.get(message.topic.value)
+                    if session is None:
+                        continue
+                    try:
+                        session.ingest(message.topic.value, message.payload)
+                        if session.mac not in online:
+                            session.publish_availability("online")
+                            online.add(session.mac)
+                        if session.device_type and session.mac not in configured:
+                            for method in ("getConfigFile", "getSysSta", "getGgsDev"):
+                                await session.request(method)
+                            configured.add(session.mac)
+                    except Exception:
+                        _LOGGER.exception("Cloud MQTT frame processing failed")
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            _LOGGER.warning("Cloud MQTT disconnected: %s", type(err).__name__)
+        finally:
+            for task in poll_tasks:
+                task.cancel()
+            if poll_tasks:
+                await asyncio.gather(*poll_tasks, return_exceptions=True)
+            for session in sessions.values():
+                session._cloud_client = None
+                session.publish_availability("offline")
+                proxy._sessions.pop(session.mac, None)
+        await asyncio.sleep(10)

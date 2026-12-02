@@ -3,6 +3,20 @@
     "step": {
       "user": {
         "title": "Spider Farmer Bridge",
+        "menu_options": {
+          "proxy": "Controller-TLS-Proxy",
+          "cloud_account": "Cloud-MQTT (bestehende Spider-Farmer-Anmeldung; lesender Prototyp)"
+        }
+      },
+      "cloud_account": {
+        "title": "Cloud-MQTT-Prototyp",
+        "description": "Verwendet die Anmeldung, die bereits von der Spider-Farmer-Integration in dieser Home-Assistant-Instanz gespeichert wurde. Die Bridge kopiert keine Zugangsdaten. Die Gerätesteuerung bleibt aus.",
+        "data": {
+          "source_entry_id": "Bestehendes Spider-Farmer-Konto"
+        }
+      },
+      "proxy": {
+        "title": "Spider Farmer Bridge",
         "description": "Fängt den Datenverkehr der Spider-Farmer-GGS-Controller ab und stellt die Geräte direkt in Home Assistant bereit. Die TLS-Zertifikate sind enthalten – keine manuelle Einrichtung nötig.\n\nStelle sicher, dass deine GGS-Controller auf den Proxy-Port dieser HA-Instanz umgeleitet werden.",
         "data": {
           "listen_port": "Proxy-Port",
@@ -15,7 +29,8 @@
       }
     },
     "abort": {
-      "already_configured": "Spider Farmer Bridge ist bereits eingerichtet."
+      "already_configured": "Spider Farmer Bridge ist bereits eingerichtet.",
+      "no_account_source": "Richte zuerst die bestehende Spider-Farmer-Integration in dieser Home-Assistant-Instanz ein."
     }
   },
   "options": {
