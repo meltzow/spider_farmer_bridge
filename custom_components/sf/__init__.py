@@ -244,7 +244,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         },
     }
     proxy = MITMProxy(config=proxy_config, mqtt_client=bus, config_path=None)
-    proxy.allow_control = False if cloud_account else bool(cfg.get(CONF_ALLOW_CONTROL, False))
+    proxy.allow_control = bool(cfg.get(CONF_ALLOW_CONTROL, cloud_account))
     proxy.block_cloud = bool(cfg.get(CONF_BLOCK_CLOUD, False))
     proxy.offline_timeout = float(cfg.get(CONF_OFFLINE_TIMEOUT, DEFAULT_OFFLINE_TIMEOUT) or 0)
     bus.proxy = proxy
@@ -437,10 +437,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         entry.async_on_unload(timelapse.cancel_all)
 
     if cloud_account:
-        from .cloud_transport import run_cloud_account
+        from .cloud_transport import refresh_cloud_outlet_names, run_cloud_account
         cloud_task = asyncio.create_task(run_cloud_account(bus, proxy, source_entry))
         hass.data[DOMAIN][entry.entry_id][DATA_PROXY_TASK] = cloud_task
-        _LOGGER.info("Spider Farmer Bridge: cloud MQTT read-only prototype started")
+        names_task = asyncio.create_task(refresh_cloud_outlet_names(hass, source_entry))
+        @callback
+        def _cancel_names_task() -> None:
+            names_task.cancel()
+        entry.async_on_unload(_cancel_names_task)
+        _LOGGER.info("Spider Farmer Bridge: cloud MQTT prototype started")
     else:
         # ── TLS listener remains the existing default transport ──────────
         def _build_ssl_ctx():
@@ -1934,7 +1939,7 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
     # once at setup; re-doing it on every options change made the frontend reload
     # the cards on each PPFD auto-save (a card_options write), which looked like
     # the 3D view "locking up" mid-slider. (v3.19.191)
-    new_allow = False if cloud_account else bool(cfg.get(CONF_ALLOW_CONTROL, False))
+    new_allow = bool(cfg.get(CONF_ALLOW_CONTROL, cloud_account))
     if proxy.allow_control != new_allow:
         proxy.allow_control = new_allow
         _LOGGER.info(

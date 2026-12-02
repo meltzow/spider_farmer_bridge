@@ -5,12 +5,12 @@
         "title": "Spider Farmer Bridge",
         "menu_options": {
           "proxy": "Controller TLS proxy",
-          "cloud_account": "Cloud MQTT (existing Spider Farmer login; read-only prototype)"
+          "cloud_account": "Cloud MQTT (existing Spider Farmer login; prototype)"
         }
       },
       "cloud_account": {
         "title": "Cloud MQTT prototype",
-        "description": "Uses the login already stored by the Spider Farmer integration in this Home Assistant instance. The Bridge does not copy account credentials. Device control stays disabled.",
+        "description": "Uses the existing Spider Farmer integration's login. Device control is enabled by default in this prototype and can be turned off in settings.",
         "data": {
           "source_entry_id": "Existing Spider Farmer account"
         }

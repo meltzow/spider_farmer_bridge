@@ -352,6 +352,7 @@ class SfBridgeOptionsFlow(config_entries.OptionsFlow):
             return self.async_show_form(
                 step_id="settings",
                 data_schema=vol.Schema({
+                    vol.Required(CONF_ALLOW_CONTROL, default=current.get(CONF_ALLOW_CONTROL, True)): bool,
                     vol.Required(CONF_KEEP_OFFLINE, default=current.get(CONF_KEEP_OFFLINE, True)): bool,
                     vol.Required(
                         CONF_PRESERVE_ON_REMOVE,

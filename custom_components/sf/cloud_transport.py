@@ -85,16 +85,43 @@ class CloudSession(ProxySession):
         self.uid = uid
         self.down_topic_prefix = device.product_type.split("-")[-1]
         self._cloud_client = client
+        self._write_waiters: dict[str, tuple[str, asyncio.Future]] = {}
 
     @property
     def has_client(self) -> bool:
         return self._cloud_client is not None
 
     async def inject(self, payload: dict) -> None:
-        """Prototype permits status reads only; no controller settings change."""
-        if not str(payload.get("method", "")).startswith("get"):
-            raise PermissionError("Cloud transport prototype is read-only")
-        await self._cloud_client.publish(self.device.down_topic, json.dumps(payload))
+        """Send reads and confirmed writes over the account connection."""
+        method = str(payload.get("method", ""))
+        if method.startswith("get"):
+            await self._cloud_client.publish(self.device.down_topic, json.dumps(payload))
+            return
+        if not getattr(getattr(self.mqtt_client, "proxy", None), "allow_control", False):
+            raise PermissionError("Device control is disabled")
+        if method not in ("setConfigField", "setConfigFile", "setOutlet"):
+            raise PermissionError("Command is not enabled in the cloud MVP")
+        msg_id = str(payload.get("msgId") or "")
+        if not msg_id or msg_id in self._write_waiters:
+            raise ValueError("Missing or duplicate command ID")
+        waiter = asyncio.get_running_loop().create_future()
+        self._write_waiters[msg_id] = (method, waiter)
+        try:
+            await self._cloud_client.publish(self.device.down_topic, json.dumps(payload))
+            async with asyncio.timeout(10):
+                reply = await waiter
+            if reply.get("code") not in (200, "200"):
+                raise RuntimeError("Controller rejected the command")
+        except Exception:
+            self.schedule_configfile_confirm()
+            raise
+        finally:
+            self._write_waiters.pop(msg_id, None)
+        if method == "setConfigField":
+            self.schedule_confirm_for((payload.get("params") or {}).get("keyPath"))
+            self.schedule_devsta_poll()
+        elif method == "setConfigFile":
+            self.schedule_configfile_confirm()
 
     async def request(self, method: str) -> None:
         if method not in READ_METHODS:
@@ -111,6 +138,16 @@ class CloudSession(ProxySession):
     def ingest(self, topic: str, payload: bytes) -> None:
         if topic != self.device.up_topic:
             return
+        try:
+            response = json.loads(payload)
+            pending = self._write_waiters.get(str(response.get("msgId", "")))
+            if pending is not None:
+                expected_method, waiter = pending
+                if (response.get("pid") == self.device.serial
+                        and response.get("method") == expected_method and not waiter.done()):
+                    waiter.set_result(response)
+        except (ValueError, TypeError, AttributeError):
+            pass
         _process_publish(self, SimpleNamespace(topic=topic, message=payload), self.mqtt_client)
 
     async def send_disabled_plan_noop(self) -> dict:
@@ -266,3 +303,45 @@ async def run_cloud_account(bus: Any, proxy: Any, source_entry: Any) -> None:
                 session.publish_availability("offline")
                 proxy._sessions.pop(session.mac, None)
         await asyncio.sleep(10)
+
+
+async def refresh_cloud_outlet_names(hass: Any, source_entry: Any) -> None:
+    """Refresh app names periodically via the existing integration's REST session."""
+    from homeassistant.components import persistent_notification
+
+    notification_id = "sf_cloud_outlet_names_auth"
+    while True:
+        try:
+            coordinator = getattr(source_entry, "runtime_data", None)
+            if coordinator is None:
+                await asyncio.sleep(15)
+                continue
+            for serial, device in coordinator.devices.items():
+                if device.product_type != "SF-GGS-PS5":
+                    continue
+                async with coordinator._names_lock:
+                    api, device_type = coordinator._names_api(serial)
+                    raw = await api.get_socket_names(serial, device_type)
+                    if not isinstance(raw, dict):
+                        raise ValueError("Invalid outlet-name response")
+                    from custom_components.spider_farmer.sfcloud.outlet_names import parse_outlet_names
+                    names = parse_outlet_names(raw)
+                    if names != coordinator.outlet_names.get(serial):
+                        coordinator._store_names(serial, names)
+            persistent_notification.async_dismiss(hass, notification_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            if getattr(err, "code", None) == "102":
+                persistent_notification.async_create(
+                    hass,
+                    "Spider Farmer hat die gespeicherte Kontoanmeldung ersetzt. "
+                    "Melde die bestehende Spider-Farmer-Integration erneut an, "
+                    "damit Steckdosennamen automatisch aktualisiert werden. "
+                    "Messwerte und Steuerung über MQTT bleiben unabhängig davon.",
+                    title="Spider Farmer: Namen aktualisieren",
+                    notification_id=notification_id,
+                )
+            else:
+                _LOGGER.warning("Outlet name refresh failed: %s", type(err).__name__)
+        await asyncio.sleep(300)
