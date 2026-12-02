@@ -97,17 +97,27 @@ def test_cloud_write_waits_for_matching_controller_acknowledgement(monkeypatch) 
     asyncio.run(run())
 
 
-def test_noop_plan_write_only_when_already_disabled() -> None:
-    session, client = make_session()
-    session.plan_cfg = {"enabled": 1, "stage": [{"stageId": 7}]}
-    with pytest.raises(ValueError, match="already disabled"):
-        asyncio.run(session.send_disabled_plan_noop())
-    assert client.sent == []
+def test_rejected_cloud_write_is_not_reported_as_success():
+    async def run():
+        session, _ = make_session()
+        session.mqtt_client = SimpleNamespace(proxy=SimpleNamespace(allow_control=True))
+        refreshed = []
+        session.schedule_configfile_confirm = lambda: refreshed.append(True)
+        command = {"method": "setOutlet", "msgId": "123", "params": {}}
+        task = asyncio.create_task(session.inject(command))
+        await asyncio.sleep(0)
+        session._write_waiters["123"][1].set_result({"code": 500})
+        with pytest.raises(RuntimeError, match="rejected"):
+            await task
+        assert refreshed == [True]
+        assert not session._write_waiters
 
-    session.plan_cfg["enabled"] = 0
-    before = asyncio.run(session.send_disabled_plan_noop())
-    topic, command = client.sent[0]
-    assert topic == "SF/GGS/PS5/API/DOWN/AABBCCDDEEFF"
-    assert command["method"] == "setConfigField"
-    assert command["params"] == {"keyPath": ["plan", "enabled"], "enabled": 0}
-    assert before == {"enabled": 0, "stage": [{"stageId": 7}]}
+    asyncio.run(run())
+
+
+def test_cloud_transport_rejects_unimplemented_writes():
+    session, client = make_session()
+    session.mqtt_client = SimpleNamespace(proxy=SimpleNamespace(allow_control=True))
+    with pytest.raises(PermissionError, match="not supported"):
+        asyncio.run(session.inject({"method": "setDevRestart", "msgId": "1"}))
+    assert not client.sent

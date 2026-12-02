@@ -9,7 +9,7 @@
         }
       },
       "cloud_account": {
-        "title": "Cloud-MQTT-Prototyp",
+        "title": "Spider-Farmer-Konto",
         "description": "Gib die E-Mail-Adresse deines Spider-Farmer-Kontos ein. Du erhältst einen einmaligen Anmeldecode. Eine Anmeldung kann die Sitzung in der Spider-Farmer-App ersetzen.",
         "data": {
           "email": "E-Mail-Adresse"

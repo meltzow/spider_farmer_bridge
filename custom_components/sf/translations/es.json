@@ -1,7 +1,7 @@
 {
   "config": {
     "step": {
-      "user": {
+      "proxy": {
         "title": "Spider Farmer Bridge",
         "description": "Intercepta el tráfico de los controladores GGS de Spider Farmer y muestra los dispositivos de forma nativa en Home Assistant. Los certificados TLS vienen incluidos: no hace falta configurar nada a mano.\n\nAsegúrate de que el puerto de escucha del proxy está redirigido desde tus controladores GGS hacia esta instancia de Home Assistant.",
         "data": {
@@ -12,10 +12,39 @@
           "keep_offline_entities": "Conservar dispositivos desconectados (no borrar las entidades de equipos que dejan de informar; desmárcalo para limpiar entidades fantasma)",
           "environment_entities": "Crear entidades de Ajustes de ambiente (por panel: objetivos de temperatura/humedad/CO2)"
         }
+      },
+      "user": {
+        "title": "Spider Farmer Bridge",
+        "menu_options": {
+          "proxy": "Proxy TLS del controlador",
+          "cloud_account": "MQTT en la nube (inicio de sesión por correo)"
+        }
+      },
+      "cloud_account": {
+        "title": "Cuenta de Spider Farmer",
+        "description": "Introduce el correo de tu cuenta de Spider Farmer para recibir un código de un solo uso. Al iniciar sesión puede cerrarse la sesión de la aplicación.",
+        "data": {
+          "email": "Correo electrónico"
+        }
+      },
+      "cloud_code": {
+        "title": "Introduce el código de acceso",
+        "description": "Introduce el código enviado a {email}.",
+        "data": {
+          "code": "Código de acceso"
+        }
       }
     },
     "abort": {
-      "already_configured": "Spider Farmer Bridge ya está configurado."
+      "already_configured": "Spider Farmer Bridge ya está configurado.",
+      "no_account_source": "La cuenta guardada no está disponible.",
+      "no_devices": "Esta cuenta no tiene un controlador PS5 compatible.",
+      "wrong_account": "Usa la misma cuenta de Spider Farmer que antes."
+    },
+    "error": {
+      "cannot_connect": "No se pudo conectar con Spider Farmer.",
+      "send_code_failed": "No se pudo solicitar el código de acceso.",
+      "invalid_code": "El código no es válido o ha caducado."
     }
   },
   "options": {
@@ -28,7 +57,8 @@
           "components": "Accesorios del dispositivo (Luz 2 / Ventilador por equipo)",
           "ai_zones": "Zonas de clima adaptativo (juntar controladores de un mismo cultivo)",
           "migrate": "Migrar dispositivo (sustituir hardware conservando el historial)",
-          "replace_soil": "Sustituir sonda de sustrato (cambiar el aparato y conservar el historial)"
+          "replace_soil": "Sustituir sonda de sustrato (cambiar el aparato y conservar el historial)",
+          "account_login": "Iniciar sesión en Spider Farmer"
         }
       },
       "settings": {
@@ -131,7 +161,8 @@
     "abort": {
       "no_devices": "Todavía no hay dispositivos con hueco asignado: conecta primero un dispositivo.",
       "need_two_probes": "Hacen falta al menos dos sondas de sustrato para hacer una sustitución.",
-      "no_components": "Todavía no se ha encontrado ningún dispositivo con Luz 2 o Ventilador que se pueda ocultar: conecta primero el dispositivo."
+      "no_components": "Todavía no se ha encontrado ningún dispositivo con Luz 2 o Ventilador que se pueda ocultar: conecta primero el dispositivo.",
+      "reauth_started": "Abre la solicitud de acceso en Requiere atención."
     }
   },
   "entity": {

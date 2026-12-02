@@ -63,15 +63,14 @@ that design is the key to using it safely.
 - The proxy listens on a LAN port (default **8000**, configurable). **Keep it on a
   trusted network and never port-forward it to the internet.** It speaks the GGS
   device protocol, not a hardened public service.
-- Nothing new is sent off your network by the integration. The devices themselves
+- In proxy mode, the devices themselves
   still reach the Spider Farmer cloud through the bridge unless you separately
   firewall them or block (block cloud) via integration settings; the bridge does not add or remove that.
 
 ### Device control
 
-- Writing commands back to devices is **disabled by default** (`allow_control` =
-  off). Read-only monitoring never injects anything. Enable control only if you
-  want HA to change device settings, and only on a trusted network.
+- In proxy mode, device control is disabled by default. In cloud account mode,
+  control is enabled by default and can be disabled in the integration settings.
 - Config writes are block-preserving and staged/atomic (the `sf.apply_bundle`
   path), reducing the chance of a partial write corrupting a device's config.
 

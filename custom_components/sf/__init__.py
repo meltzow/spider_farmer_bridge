@@ -446,7 +446,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         def _cancel_names_task() -> None:
             names_task.cancel()
         entry.async_on_unload(_cancel_names_task)
-        _LOGGER.info("Spider Farmer Bridge: cloud MQTT prototype started")
+        _LOGGER.info("Spider Farmer Bridge: cloud MQTT transport started")
     else:
         # ── TLS listener remains the existing default transport ──────────
         def _build_ssl_ctx():

@@ -88,16 +88,16 @@ class SpiderFarmerApi:
             try:
                 return json.loads(text)
             except json.JSONDecodeError:
-                raise CannotConnect(f"{path}: HTTP {resp.status}: {text[:200]}") from None
+                raise CannotConnect(f"{path}: HTTP {resp.status}: invalid response") from None
 
     async def call(self, path: str, payload: Any = None, *, auth: bool = True) -> Any:
         """Like `call_raw`, but checks the result code and returns `data`."""
         envelope = await self.call_raw(path, payload, auth=auth)
         if not isinstance(envelope, dict):
-            raise ApiError(None, str(envelope)[:200], path)
+            raise ApiError(None, "Invalid response envelope", path)
         code = envelope.get("code")
         if code != SUCCESS_CODE:
-            _LOGGER.debug("API error on %s: %s", path, envelope)
+            _LOGGER.debug("API error on %s: code=%s", path, code)
             err_cls = AuthError if code in AUTH_ERROR_CODES else ApiError
             raise err_cls(code, envelope.get("msg"), path)
         return envelope.get("data")

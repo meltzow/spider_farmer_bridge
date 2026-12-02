@@ -3,6 +3,18 @@
 All notable changes to the Spider Farmer Bridge integration.
 Each section below is ready to paste into the matching GitHub release.
 
+## Unreleased — cloud account transport
+
+### Added
+- Optional Spider Farmer email-code login and cloud MQTT transport for PS5,
+  with verified TLS, controller-acknowledged writes, and existing Bridge cards.
+- Automatic account outlet-name refresh and reauthentication guidance when the
+  vendor replaces the REST session. Existing proxy installations are unchanged.
+
+### Limits
+- Cloud transport has been exercised with PS5 firmware 3.14; other devices and
+  firmware require verification. Firmware installation is not supported.
+
 ## 3.20.53 — Grow Alerts: "Device to notify" + browser / notify-entity targets
 
 ### Added

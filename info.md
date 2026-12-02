@@ -2,7 +2,8 @@
 
 Native Home Assistant control and monitoring for **Spider Farmer GGS**
 devices — Display Paneles, AC5/AC10 power strips, light controllers, climate
-gear, and 3-in-1 soil probes — with **no cloud API and no MQTT broker**.
+gear, and 3-in-1 soil probes. Proxy mode requires no cloud API or separate MQTT
+broker; the optional PS5 cloud mode uses a Spider Farmer account.
 
 A transparent TLS proxy sits between your devices and the Spider Farmer
 cloud: the app keeps working normally, while every status update becomes a
@@ -25,7 +26,8 @@ live HA entity and (optionally) HA can send commands back.
 - **Near-real-time** config changes, per-device availability, customization
   preservation across reinstall, and a diagnostic log with novel-field
   detection
-- **Read-only by default** — device control is opt-in
+- **Device control** — disabled by default for proxy mode and enabled by default
+  for cloud mode; configurable in the integration options
 - **Adaptive-climate learning** (opt-in, observe-only) — learns how your
   heater / humidifier / dehumidifier and lights move temperature, humidity and
   VPD, shown in the **AI Climate Stats** card; plus a **3D PPFD visualizer**

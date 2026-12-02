@@ -9,7 +9,7 @@
         }
       },
       "cloud_account": {
-        "title": "Cloud MQTT prototype",
+        "title": "Spider Farmer account",
         "description": "Enter the email address of your Spider Farmer account to receive a one-time code. Signing in may replace the session in the Spider Farmer app.",
         "data": {
           "email": "Email address"

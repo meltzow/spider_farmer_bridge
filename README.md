@@ -1,5 +1,9 @@
 # Spider Farmer Bridge for Home Assistant
 
+This fork adds an optional Spider Farmer account transport for PS5 controllers.
+See [Cloud account setup and limitations](docs/CLOUD_ACCOUNT.md). The existing
+controller TLS proxy remains available.
+
 [![Wiki](https://img.shields.io/badge/Wiki-*Building*-blue.svg)](https://github.com/cobragt2000/spider_farmer_bridge/wiki)
 [![Validate](https://github.com/cobragt2000/spider_farmer_bridge/actions/workflows/validate.yml/badge.svg)](https://github.com/cobragt2000/spider_farmer_bridge/actions/workflows/validate.yml)
 [![Marketplace](https://img.shields.io/badge/Marketplace-Default-41BDF5.svg)](https://github.com/hacs/default)
@@ -18,8 +22,9 @@
 Local control and monitoring for **Spider Farmer GGS (Genius Grow System)**
 devices — Display Panels, AC5/AC10 power strips, the S-Station single-outlet
 metered plug, light controllers, grow lights, climate gear, and 3-in-1 soil
-probes — as **native Home Assistant entities**. No cloud API, no MQTT broker,
-no polling the app.
+probes — as **native Home Assistant entities**. The proxy mode uses no cloud
+account API or separate MQTT broker. The optional cloud mode uses an account
+and communicates with Spider Farmer's MQTT and REST services.
 
 It works by transparently proxying each device's own TLS connection to the
 Spider Farmer cloud: devices keep working in the SF app exactly as before,
@@ -472,8 +477,8 @@ and contained errors.
 > account UID, and timezone/locale. Redact those before posting a log to a
 > public GitHub issue (search-and-replace the MACs with e.g. `aabbccddeeff`).
 
-**Device control** (HA → device) is gated behind an options checkbox,
-**default off**, toggleable live. With control off the integration is
+**Device control** (HA → device) is gated behind an options checkbox, toggleable
+live. It defaults off in proxy mode and on in cloud account mode. With control off the integration is
 read-only and commands raise a visible error. The command layer (outlets,
 lights with brightness, fan gears/oscillation, blower with its 25 % floor)
 is tested end-to-end against real injected payloads.
@@ -500,7 +505,7 @@ GGS device ──TLS──► MITM proxy (this integration, listen port)
                   commands (optional, gated)
 ```
 
-Your network redirects the devices' cloud traffic
+In proxy mode, your network redirects the devices' cloud traffic
 (`sf.mqtt.spider-farmer.com:8883`) to the machine running HA. The
 integration terminates TLS with bundled certificates, relays everything to
 the real cloud (the SF app keeps working), and mirrors the decoded traffic
@@ -514,13 +519,13 @@ disagrees.
 
 ### What the bridge does and doesn't see
 
-The bridge only sees what the controllers put on the wire. A few things live in
+In proxy mode, the bridge only sees what the controllers put on the wire. A few things live in
 the Spider Farmer app's cloud (not on the device) and therefore don't appear in
 Home Assistant:
 
-- **SF app outlet names** don't show in the integration. Name outlets in the
+- **SF app outlet names** don't show in proxy mode. Name outlets in the
   dashboard card instead (Outlets tab → custom names), which stores them with the
-  integration.
+  integration. Cloud mode refreshes the account's names automatically.
 - **SF cloud planting plans / templates** ("My templates" and cloud-saved plans)
   don't show. The controller only holds the single active plan, which the card
   reads and edits.
@@ -530,12 +535,14 @@ Home Assistant:
 ## Requirements
 
 - Home Assistant 2024.x or newer
-- **One way to get the devices' cloud traffic to the HA host** (see
+- **For proxy mode:** one way to get the devices' cloud traffic to the HA host (see
   [Connecting the devices](#connecting-the-devices)) — either a router/firewall
   that can NAT-redirect the devices' outbound `TCP 8883` (pfSense, OPNsense,
   OpenWrt, etc.), **or** the companion **Spider Farmer Hotspot** add-on (no
   router config)
-- The HA host reachable from the devices on the integration's **listen port**.
+- **For proxy mode:** the HA host reachable on the integration's **listen port**.
+- **For cloud mode:** a Spider Farmer account and a supported PS5 controller;
+  see [Cloud account setup](docs/CLOUD_ACCOUNT.md).
   Set the proxy to a port **other than 8883** (e.g. `8000`): the Mosquitto/MQTT
   broker add-on already binds `8883` on the HA host, so the proxy can't share it.
   Your redirect (or the hotspot) forwards the devices' `8883` traffic to that

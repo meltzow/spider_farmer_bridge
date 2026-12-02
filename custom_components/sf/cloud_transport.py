@@ -1,14 +1,9 @@
-"""Experimental account MQTT input for the Bridge's existing decoder.
-
-This module deliberately does not alter the proxy setup. It provides the
-smallest reusable seam for testing account-authenticated controller frames.
-"""
+"""Account MQTT transport for the Bridge device decoder."""
 
 from __future__ import annotations
 
 import asyncio
 import json
-import copy
 import logging
 import ssl
 import uuid
@@ -93,6 +88,8 @@ class CloudSession(ProxySession):
 
     async def inject(self, payload: dict) -> None:
         """Send reads and confirmed writes over the account connection."""
+        if self._cloud_client is None:
+            raise ConnectionError("Spider Farmer cloud MQTT is disconnected")
         method = str(payload.get("method", ""))
         if method.startswith("get"):
             await self._cloud_client.publish(self.device.down_topic, json.dumps(payload))
@@ -100,7 +97,7 @@ class CloudSession(ProxySession):
         if not getattr(getattr(self.mqtt_client, "proxy", None), "allow_control", False):
             raise PermissionError("Device control is disabled")
         if method not in ("setConfigField", "setConfigFile", "setOutlet"):
-            raise PermissionError("Command is not enabled in the cloud MVP")
+            raise PermissionError("Command is not supported by the cloud transport")
         msg_id = str(payload.get("msgId") or "")
         if not msg_id or msg_id in self._write_waiters:
             raise ValueError("Missing or duplicate command ID")
@@ -149,91 +146,6 @@ class CloudSession(ProxySession):
         except (ValueError, TypeError, AttributeError):
             pass
         _process_publish(self, SimpleNamespace(topic=topic, message=payload), self.mqtt_client)
-
-    async def send_disabled_plan_noop(self) -> dict:
-        """One opt-in write proof: write 0 only when the plan is already off."""
-        if self.plan_cfg.get("enabled") != 0:
-            raise ValueError("No-op write requires an already disabled plan")
-        from .proxy.command_handler import translate_command
-
-        command = translate_command("plan_enabled", "OFF", self.mac_raw, self.uid)
-        if command["params"] != {"keyPath": ["plan", "enabled"], "enabled": 0}:
-            raise ValueError("Unexpected plan command shape")
-        before = copy.deepcopy(self.plan_cfg)
-        await self._cloud_client.publish(self.device.down_topic, json.dumps(command))
-        return before
-
-
-async def probe_account(
-    username: str,
-    password: str,
-    uid: str,
-    device: CloudDevice,
-    bus: Any,
-    *,
-    read_deadline_seconds: float = 25,
-    verify_noop_write: bool = False,
-) -> tuple[CloudSession, set[str], bool]:
-    """One-shot local proof: subscribe, poll, and feed the Bridge decoder."""
-    import aiomqtt
-
-    methods: set[str] = set()
-    config_requested = False
-    write_sent = False
-    write_ack = False
-    before_plan: dict | None = None
-    async with aiomqtt.Client(
-        BROKER,
-        PORT,
-        username=username,
-        password=password,
-        identifier=f"sfbridge_probe_{uuid.uuid4().hex[:12]}",
-        tls_context=verified_tls_context(),
-    ) as client:
-        session = CloudSession(device, uid, bus, client)
-        await client.subscribe(device.up_topic)
-        for _ in range(3):
-            await session.request("getDevSta")
-        async with asyncio.timeout(read_deadline_seconds):
-            async for message in client.messages:
-                session.ingest(message.topic.value, message.payload)
-                try:
-                    response = json.loads(message.payload)
-                except (TypeError, ValueError):
-                    continue
-                if response.get("pid") != device.serial:
-                    continue
-                method = response.get("method")
-                if method in READ_METHODS and response.get("code") in (200, "200"):
-                    methods.add(method)
-                if session.device_type and not config_requested:
-                    await session.request("getConfigFile")
-                    await session.request("getSysSta")
-                    await session.request("getGGSDev")
-                    config_requested = True
-                if session.device_type and "getConfigFile" in methods and not verify_noop_write:
-                    return session, methods, False
-                if (
-                    verify_noop_write
-                    and not write_sent
-                    and session.device_type
-                    and method == "getConfigFile"
-                    and response.get("code") in (200, "200")
-                ):
-                    before_plan = await session.send_disabled_plan_noop()
-                    write_sent = True
-                elif write_sent and not write_ack and method == "setConfigField":
-                    if response.get("code") not in (200, "200"):
-                        raise RuntimeError("Controller rejected the no-op plan write")
-                    write_ack = True
-                    await session.request("getConfigFile")
-                elif write_ack and method == "getConfigFile":
-                    current = ((response.get("data") or {}).get("configFile") or {}).get("plan")
-                    if current != before_plan:
-                        raise RuntimeError("Plan changed after the no-op write")
-                    return session, methods, True
-    raise TimeoutError("No classified device with configuration response")
-
 
 async def run_cloud_account(bus: Any, proxy: Any, source_entry: Any) -> None:
     """Keep the Bridge bus fed from an existing HA account entry (PS5 only)."""
@@ -300,6 +212,11 @@ async def run_cloud_account(bus: Any, proxy: Any, source_entry: Any) -> None:
                 await asyncio.gather(*poll_tasks, return_exceptions=True)
             for session in sessions.values():
                 session._cloud_client = None
+                if session.initial_poll_task and not session.initial_poll_task.done():
+                    session.initial_poll_task.cancel()
+                for _, waiter in session._write_waiters.values():
+                    if not waiter.done():
+                        waiter.set_exception(ConnectionError("Spider Farmer cloud MQTT disconnected"))
                 session.publish_availability("offline")
                 proxy._sessions.pop(session.mac, None)
         await asyncio.sleep(10)
