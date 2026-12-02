@@ -22,7 +22,7 @@ from .proxy.mitm_proxy import ProxySession, _process_publish
 BROKER = "sf.mqtt.spider-farmer.com"
 PORT = 8883
 CA_FILE = Path(__file__).parent / "upstream_ca" / "upstream_ca.pem"
-READ_METHODS = ("getDevSta", "getSysSta", "getConfigFile", "getGgsDev")
+READ_METHODS = ("getDevSta", "getSysSta", "getConfigFile", "getGGSDev")
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -150,7 +150,7 @@ async def probe_account(
                 if session.device_type and not config_requested:
                     await session.request("getConfigFile")
                     await session.request("getSysSta")
-                    await session.request("getGgsDev")
+                    await session.request("getGGSDev")
                     config_requested = True
                 if session.device_type and "getConfigFile" in methods and not verify_noop_write:
                     return session, methods, False
@@ -225,7 +225,7 @@ async def run_cloud_account(bus: Any, proxy: Any, source_entry: Any) -> None:
                             session.publish_availability("online")
                             online.add(session.mac)
                         if session.device_type and session.mac not in configured:
-                            for method in ("getConfigFile", "getSysSta", "getGgsDev"):
+                            for method in ("getConfigFile", "getSysSta", "getGGSDev"):
                                 await session.request(method)
                             configured.add(session.mac)
                     except Exception:

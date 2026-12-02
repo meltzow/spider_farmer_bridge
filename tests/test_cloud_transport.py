@@ -46,6 +46,12 @@ def test_cloud_session_reads_use_device_topic() -> None:
     assert payload["uid"] == "42"
 
 
+def test_accessory_discovery_uses_controller_method_spelling() -> None:
+    session, client = make_session()
+    asyncio.run(session.request("getGGSDev"))
+    assert client.sent[0][1]["method"] == "getGGSDev"
+
+
 def test_cloud_session_rejects_regular_writes() -> None:
     session, client = make_session()
     with pytest.raises(PermissionError, match="read-only"):
