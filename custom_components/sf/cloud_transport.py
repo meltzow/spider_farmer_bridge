@@ -15,8 +15,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import aiomqtt
-
 from .proxy.mitm_proxy import ProxySession, _process_publish
 
 BROKER = "sf.mqtt.spider-farmer.com"
@@ -116,6 +114,7 @@ async def probe_account(
 ) -> tuple[CloudSession, set[str], bool]:
     """One-shot local proof: subscribe, poll, and feed the Bridge decoder."""
     import asyncio
+    import aiomqtt
 
     methods: set[str] = set()
     config_requested = False
