@@ -40,6 +40,18 @@ _LOGGER = logging.getLogger(__name__)
 _POLL_INTERVAL_SEC = 600
 
 
+def _find_cloud_source_entry(hass: HomeAssistant, source_id: str | None):
+    """Find the existing login through Home Assistant's public entry listing."""
+    return next(
+        (
+            candidate
+            for candidate in hass.config_entries.async_entries("spider_farmer")
+            if candidate.entry_id == source_id
+        ),
+        None,
+    )
+
+
 @callback
 def _run_when_ha_started(hass: HomeAssistant, entry: ConfigEntry, action) -> None:
     """Run `action` (an async callable taking an optional event arg) once HA is
@@ -158,8 +170,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     cloud_account = entry.data.get(CONF_TRANSPORT) == TRANSPORT_CLOUD_ACCOUNT
     source_entry = None
     if cloud_account:
-        source_entry = hass.config_entries.async_get(entry.data.get(CONF_SOURCE_ENTRY))
-        if source_entry is None or source_entry.domain != "spider_farmer":
+        source_entry = _find_cloud_source_entry(hass, entry.data.get(CONF_SOURCE_ENTRY))
+        if source_entry is None:
             raise ConfigEntryNotReady("Existing Spider Farmer account entry is missing")
     listen_port   = int(cfg.get(CONF_LISTEN_PORT,   DEFAULT_LISTEN_PORT))
     upstream_host =     cfg.get(CONF_UPSTREAM_HOST, DEFAULT_UPSTREAM_HOST)
@@ -1891,9 +1903,7 @@ def _ai_settings(cfg: dict) -> tuple[bool, bool, float, list]:
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Apply option changes live without reloading the integration."""
     data = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
-    if entry.data.get(CONF_TRANSPORT) == TRANSPORT_CLOUD_ACCOUNT:
-        await hass.config_entries.async_reload(entry.entry_id)
-        return
+    cloud_account = entry.data.get(CONF_TRANSPORT) == TRANSPORT_CLOUD_ACCOUNT
     proxy: MITMProxy | None = data.get(DATA_PROXY)
     bus = data.get(DATA_BUS)
     if proxy is None:
@@ -1915,7 +1925,7 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
     # once at setup; re-doing it on every options change made the frontend reload
     # the cards on each PPFD auto-save (a card_options write), which looked like
     # the 3D view "locking up" mid-slider. (v3.19.191)
-    new_allow = bool(cfg.get(CONF_ALLOW_CONTROL, False))
+    new_allow = False if cloud_account else bool(cfg.get(CONF_ALLOW_CONTROL, False))
     if proxy.allow_control != new_allow:
         proxy.allow_control = new_allow
         _LOGGER.info(
@@ -1928,7 +1938,7 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
         proxy.offline_timeout = new_to
         _LOGGER.info("Spider Farmer Bridge: offline timeout = %.0fs%s",
                      new_to, " (disabled)" if new_to <= 0 else "")
-    new_block = bool(cfg.get(CONF_BLOCK_CLOUD, False))
+    new_block = False if cloud_account else bool(cfg.get(CONF_BLOCK_CLOUD, False))
     if proxy.block_cloud != new_block:
         proxy.block_cloud = new_block
         _LOGGER.info(

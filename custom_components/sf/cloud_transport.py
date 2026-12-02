@@ -192,13 +192,14 @@ async def run_cloud_account(bus: Any, proxy: Any, source_entry: Any) -> None:
             ]
             if not devices:
                 raise ValueError("No PS5 in the selected Spider Farmer account")
+            tls_context = await asyncio.to_thread(verified_tls_context)
             async with aiomqtt.Client(
                 BROKER,
                 PORT,
                 username=data["mqtt_username"],
                 password=data["mqtt_password"],
                 identifier=f"sfbridge_ha_{uuid.uuid4().hex[:12]}",
-                tls_context=verified_tls_context(),
+                tls_context=tls_context,
             ) as client:
                 for device in devices:
                     session = CloudSession(device, str(data["user_id"]), bus, client)

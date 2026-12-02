@@ -2,10 +2,12 @@
 
 import asyncio
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from custom_components.sf.cloud_transport import CloudDevice, CloudSession
+from custom_components.sf import _find_cloud_source_entry
 
 
 class FakeClient:
@@ -14,6 +16,19 @@ class FakeClient:
 
     async def publish(self, topic, payload):
         self.sent.append((topic, json.loads(payload)))
+
+
+def test_existing_login_is_found_via_public_entry_listing() -> None:
+    source = SimpleNamespace(entry_id="source")
+
+    class Entries:
+        def async_entries(self, domain):
+            assert domain == "spider_farmer"
+            return [source]
+
+    hass = SimpleNamespace(config_entries=Entries())
+    assert _find_cloud_source_entry(hass, "source") is source
+    assert _find_cloud_source_entry(hass, "missing") is None
 
 
 def make_session() -> tuple[CloudSession, FakeClient]:
