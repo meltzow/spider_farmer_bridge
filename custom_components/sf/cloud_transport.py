@@ -312,6 +312,30 @@ async def refresh_cloud_outlet_names(hass: Any, source_entry: Any) -> None:
     notification_id = "sf_cloud_outlet_names_auth"
     while True:
         try:
+            if source_entry.domain == "sf":
+                from homeassistant.helpers.aiohttp_client import async_get_clientsession
+                from .sfcloud.outlet_names import outlet_device_type, parse_outlet_names
+                from .sfcloud.rest import SpiderFarmerApi
+
+                data = source_entry.data
+                api = SpiderFarmerApi(async_get_clientsession(hass), data.get("token"))
+                names = dict(data.get("outlet_names") or {})
+                for device in data.get("devices", []):
+                    device_type = outlet_device_type(device.get("productType", ""))
+                    if device_type is None:
+                        continue
+                    serial = device["deviceSerialnum"]
+                    raw = await api.get_socket_names(serial, device_type)
+                    if not isinstance(raw, dict):
+                        raise ValueError("Invalid outlet-name response")
+                    names[serial] = parse_outlet_names(raw)
+                if names != data.get("outlet_names"):
+                    hass.config_entries.async_update_entry(
+                        source_entry, data={**data, "outlet_names": names}
+                    )
+                persistent_notification.async_dismiss(hass, notification_id)
+                await asyncio.sleep(300)
+                continue
             coordinator = getattr(source_entry, "runtime_data", None)
             if coordinator is None:
                 await asyncio.sleep(15)
@@ -336,7 +360,7 @@ async def refresh_cloud_outlet_names(hass: Any, source_entry: Any) -> None:
                 persistent_notification.async_create(
                     hass,
                     "Spider Farmer hat die gespeicherte Kontoanmeldung ersetzt. "
-                    "Melde die bestehende Spider-Farmer-Integration erneut an, "
+                    "Melde das Spider-Farmer-Konto in den Bridge-Optionen erneut an, "
                     "damit Steckdosennamen automatisch aktualisiert werden. "
                     "Messwerte und Steuerung über MQTT bleiben unabhängig davon.",
                     title="Spider Farmer: Namen aktualisieren",

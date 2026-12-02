@@ -35,8 +35,7 @@ What to expect:
 
 ## Security model
 
-This integration is a **local, cloud-free bridge**. It runs entirely on your Home
-Assistant host and adds no third-party services. It works as a transparent
+In proxy mode this integration runs on your Home Assistant host and works as a transparent
 **TLS man-in-the-middle (MITM) proxy**: each Spider Farmer GGS device's own TLS
 connection to the Spider Farmer cloud is terminated locally so status frames can
 be decoded into HA entities and (optionally) commands injected back. Understanding
@@ -78,9 +77,9 @@ that design is the key to using it safely.
 
 ### Credentials & data
 
-- The integration stores **no Spider Farmer account credentials, passwords, or API
-  tokens** — it proxies each device's own already-authenticated connection rather
-  than logging in on your behalf.
+- Proxy mode stores no Spider Farmer account credentials. The optional cloud MQTT
+  mode stores the account email, REST token and MQTT credentials in Home Assistant's
+  private config entry. Keep config backups and `.storage` private.
 - Data handled is grow-environment telemetry and device configuration (temps,
   humidity, soil, schedules, alarms). Device identifiers (MAC, `uid`) pass through
   and may appear in the optional diagnostic log — **redact these before sharing a

@@ -5,15 +5,20 @@
         "title": "Spider Farmer Bridge",
         "menu_options": {
           "proxy": "Controller TLS proxy",
-          "cloud_account": "Cloud MQTT (existing Spider Farmer login; prototype)"
+          "cloud_account": "Cloud MQTT (email login)"
         }
       },
       "cloud_account": {
         "title": "Cloud MQTT prototype",
-        "description": "Uses the existing Spider Farmer integration's login. Device control is enabled by default in this prototype and can be turned off in settings.",
+        "description": "Enter the email address of your Spider Farmer account to receive a one-time code. Signing in may replace the session in the Spider Farmer app.",
         "data": {
-          "source_entry_id": "Existing Spider Farmer account"
+          "email": "Email address"
         }
+      },
+      "cloud_code": {
+        "title": "Enter login code",
+        "description": "Enter the code sent to {email}.",
+        "data": {"code": "Login code"}
       },
       "proxy": {
         "title": "Spider Farmer Bridge",
@@ -30,7 +35,14 @@
     },
     "abort": {
       "already_configured": "Spider Farmer Bridge is already configured.",
-      "no_account_source": "First configure the existing Spider Farmer integration in this Home Assistant instance."
+      "no_account_source": "The saved account is unavailable.",
+      "no_devices": "This account has no supported PS5 controller.",
+      "wrong_account": "Use the same Spider Farmer account as before."
+    },
+    "error": {
+      "cannot_connect": "Could not connect to Spider Farmer.",
+      "send_code_failed": "Could not request the login code.",
+      "invalid_code": "The code is invalid or expired."
     }
   },
   "options": {
@@ -39,6 +51,7 @@
         "title": "Spider Farmer Bridge",
         "menu_options": {
           "settings": "Settings (ports, control, diagnostic log)",
+          "account_login": "Sign in to Spider Farmer",
           "mappings": "Device mappings (logical slots for entity IDs)",
           "components": "Device accessories (Light 2 / Fan per device)",
           "ai_zones": "Adaptive climate zones (group controllers for one grow)",
@@ -144,6 +157,7 @@
       "zone_no_sensor": "Pick the controller whose sensor measures this grow."
     },
     "abort": {
+      "reauth_started": "Open the sign-in prompt under Needs attention.",
       "no_devices": "No devices have been assigned slots yet — connect a device first.",
       "need_two_probes": "At least two soil probes are needed to perform a replacement.",
       "no_components": "No devices with a toggleable Light 2 or Fan were found yet — connect the device first."

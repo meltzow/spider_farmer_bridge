@@ -170,7 +170,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     cloud_account = entry.data.get(CONF_TRANSPORT) == TRANSPORT_CLOUD_ACCOUNT
     source_entry = None
     if cloud_account:
-        source_entry = _find_cloud_source_entry(hass, entry.data.get(CONF_SOURCE_ENTRY))
+        source_entry = (entry if entry.data.get("mqtt_username") else
+                        _find_cloud_source_entry(hass, entry.data.get(CONF_SOURCE_ENTRY)))
         if source_entry is None:
             raise ConfigEntryNotReady("Existing Spider Farmer account entry is missing")
     listen_port   = int(cfg.get(CONF_LISTEN_PORT,   DEFAULT_LISTEN_PORT))

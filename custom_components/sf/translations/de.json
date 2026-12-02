@@ -5,15 +5,20 @@
         "title": "Spider Farmer Bridge",
         "menu_options": {
           "proxy": "Controller-TLS-Proxy",
-          "cloud_account": "Cloud-MQTT (bestehende Spider-Farmer-Anmeldung; Prototyp)"
+          "cloud_account": "Cloud-MQTT (E-Mail-Anmeldung)"
         }
       },
       "cloud_account": {
         "title": "Cloud-MQTT-Prototyp",
-        "description": "Verwendet die Anmeldung der bestehenden Spider-Farmer-Integration. Die Gerätesteuerung ist im Prototyp standardmäßig aktiv und kann in den Einstellungen ausgeschaltet werden.",
+        "description": "Gib die E-Mail-Adresse deines Spider-Farmer-Kontos ein. Du erhältst einen einmaligen Anmeldecode. Eine Anmeldung kann die Sitzung in der Spider-Farmer-App ersetzen.",
         "data": {
-          "source_entry_id": "Bestehendes Spider-Farmer-Konto"
+          "email": "E-Mail-Adresse"
         }
+      },
+      "cloud_code": {
+        "title": "Anmeldecode eingeben",
+        "description": "Gib den Code ein, der an {email} gesendet wurde.",
+        "data": {"code": "Anmeldecode"}
       },
       "proxy": {
         "title": "Spider Farmer Bridge",
@@ -30,7 +35,14 @@
     },
     "abort": {
       "already_configured": "Spider Farmer Bridge ist bereits eingerichtet.",
-      "no_account_source": "Richte zuerst die bestehende Spider-Farmer-Integration in dieser Home-Assistant-Instanz ein."
+      "no_account_source": "Das gespeicherte Konto ist nicht verfügbar.",
+      "no_devices": "Das Konto enthält keinen unterstützten PS5-Controller.",
+      "wrong_account": "Bitte verwende dasselbe Spider-Farmer-Konto wie zuvor."
+    },
+    "error": {
+      "cannot_connect": "Verbindung zu Spider Farmer nicht möglich.",
+      "send_code_failed": "Der Anmeldecode konnte nicht angefordert werden.",
+      "invalid_code": "Der Code ist ungültig oder abgelaufen."
     }
   },
   "options": {
@@ -39,6 +51,7 @@
         "title": "Spider Farmer Bridge",
         "menu_options": {
           "settings": "Einstellungen (Ports, Steuerung, Diagnoseprotokoll)",
+          "account_login": "Spider-Farmer-Konto anmelden",
           "mappings": "Gerätezuordnung (logische Slots für Entitäts-IDs)",
           "components": "Gerätezubehör (Licht 2 / Umluft je Gerät)",
           "ai_zones": "Klimazonen für die KI (Controller für einen Grow zusammenfassen)",
@@ -144,6 +157,7 @@
       "zone_no_sensor": "Wähle den Controller, dessen Sensor diesen Grow misst."
     },
     "abort": {
+      "reauth_started": "Öffne unter „Benötigt Aufmerksamkeit“ die neue Anmeldeaufforderung.",
       "no_devices": "Noch keinem Gerät ist ein Slot zugeordnet – verbinde zuerst ein Gerät.",
       "need_two_probes": "Für einen Austausch braucht es mindestens zwei Bodensensoren.",
       "no_components": "Noch kein Gerät mit abschaltbarem Licht 2 oder Umluft gefunden – verbinde zuerst das Gerät."

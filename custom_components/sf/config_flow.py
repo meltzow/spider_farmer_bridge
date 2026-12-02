@@ -4,8 +4,14 @@ from __future__ import annotations
 import voluptuous as vol
 
 from homeassistant import config_entries
+from homeassistant.const import CONF_EMAIL, CONF_CODE
 from homeassistant.core import callback
 from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from .sfcloud.rest import SpiderFarmerApi
+from .sfcloud.exceptions import ApiError, CannotConnect, SpiderFarmerError
+from .sfcloud.outlet_names import outlet_device_type, parse_outlet_names
 
 from .const import (
     DOMAIN,
@@ -158,6 +164,10 @@ class SfBridgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
+    def __init__(self):
+        self._email = None
+        self._api = None
+
     async def async_step_user(self, user_input=None):
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
@@ -179,24 +189,83 @@ class SfBridgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_cloud_account(self, user_input=None):
-        entries = [
-            e for e in self.hass.config_entries.async_entries("spider_farmer")
-            if e.data.get("mqtt_username") and e.data.get("devices")
-        ]
-        choices = {e.entry_id: e.title for e in entries}
-        if not choices:
-            return self.async_abort(reason="no_account_source")
+        errors = {}
         if user_input is not None:
-            source_id = user_input[CONF_SOURCE_ENTRY]
-            if source_id not in choices:
-                return self.async_abort(reason="no_account_source")
-            return self.async_create_entry(
-                title="Spider Farmer Bridge (Cloud MQTT prototype)",
-                data={CONF_TRANSPORT: TRANSPORT_CLOUD_ACCOUNT, CONF_SOURCE_ENTRY: source_id},
-            )
+            email = user_input[CONF_EMAIL].strip()
+            api = SpiderFarmerApi(async_get_clientsession(self.hass))
+            try:
+                await api.request_email_code(email)
+            except CannotConnect:
+                errors["base"] = "cannot_connect"
+            except ApiError:
+                errors["base"] = "send_code_failed"
+            else:
+                self._email, self._api = email, api
+                return await self.async_step_cloud_code()
+        default = self._email or ""
         return self.async_show_form(
             step_id="cloud_account",
-            data_schema=vol.Schema({vol.Required(CONF_SOURCE_ENTRY): vol.In(choices)}),
+            data_schema=vol.Schema({vol.Required(CONF_EMAIL, default=default): str}),
+            errors=errors,
+        )
+
+    async def async_step_reauth(self, entry_data):
+        self._email = entry_data.get(CONF_EMAIL)
+        if not self._email and entry_data.get(CONF_SOURCE_ENTRY):
+            source = self.hass.config_entries.async_get_entry(entry_data[CONF_SOURCE_ENTRY])
+            self._email = source.data.get(CONF_EMAIL) if source else None
+        return await self.async_step_cloud_account()
+
+    async def async_step_cloud_code(self, user_input=None):
+        errors = {}
+        if user_input is not None and self._api and self._email:
+            try:
+                login = await self._api.login(self._email, user_input[CONF_CODE].strip())
+                devices = await self._api.get_all_devices(login.user_id)
+                devices = [d for d in devices if d.product_type == "SF-GGS-PS5"]
+                if not devices:
+                    return self.async_abort(reason="no_devices")
+                names = {}
+                for device in devices:
+                    try:
+                        raw = await self._api.get_socket_names(
+                            device.serial, outlet_device_type(device.product_type)
+                        )
+                        if isinstance(raw, dict):
+                            names[device.serial] = parse_outlet_names(raw)
+                    except SpiderFarmerError:
+                        pass
+            except CannotConnect:
+                errors["base"] = "cannot_connect"
+            except ApiError:
+                errors["base"] = "invalid_code"
+            else:
+                data = {
+                    CONF_TRANSPORT: TRANSPORT_CLOUD_ACCOUNT,
+                    CONF_EMAIL: self._email,
+                    "token": login.token,
+                    "user_id": login.user_id,
+                    "mqtt_username": login.mqtt_username,
+                    "mqtt_password": login.mqtt_password,
+                    "devices": [d.raw for d in devices],
+                    "outlet_names": names,
+                }
+                if self.source == config_entries.SOURCE_REAUTH:
+                    old = self._get_reauth_entry()
+                    old_id = old.data.get("user_id")
+                    previous_names = old.data.get("outlet_names", {})
+                    if old_id is None and old.data.get(CONF_SOURCE_ENTRY):
+                        source = self.hass.config_entries.async_get_entry(old.data[CONF_SOURCE_ENTRY])
+                        old_id = source.data.get("user_id") if source else None
+                        previous_names = source.data.get("outlet_names", {}) if source else {}
+                    if old_id is not None and str(old_id) != str(login.user_id):
+                        return self.async_abort(reason="wrong_account")
+                    data["outlet_names"] = {**previous_names, **names}
+                    return self.async_update_reload_and_abort(old, data=data)
+                return self.async_create_entry(title="Spider Farmer Bridge (Cloud MQTT)", data=data)
+        return self.async_show_form(
+            step_id="cloud_code", data_schema=vol.Schema({vol.Required(CONF_CODE): str}),
+            description_placeholders={"email": self._email or ""}, errors=errors,
         )
 
     @staticmethod
@@ -230,17 +299,24 @@ class SfBridgeOptionsFlow(config_entries.OptionsFlow):
         # Labels passed inline (translated, English fallback) rather than via
         # menu_options keys — immune to HA's translation caching, which only
         # reloads custom-integration strings at core startup.
+        menu = {
+            "settings": "Settings (ports, control, diagnostic log)",
+            "mappings": "Device mappings (logical slots for entity IDs)",
+            "components": "Device accessories (Light 2 / Fan per device)",
+            "ai_zones": "Adaptive climate zones (group controllers for one grow)",
+            "migrate": "Migrate device (replace hardware, keep history)",
+            "replace_soil": "Replace soil probe (swap hardware, keep history)",
+        }
+        if self._entry.data.get(CONF_TRANSPORT) == TRANSPORT_CLOUD_ACCOUNT:
+            menu["account_login"] = "Sign in to Spider Farmer"
         return self.async_show_menu(
             step_id="init",
-            menu_options=await self._texts("options", "options.step.init.menu_options", {
-                "settings": "Settings (ports, control, diagnostic log)",
-                "mappings": "Device mappings (logical slots for entity IDs)",
-                "components": "Device accessories (Light 2 / Fan per device)",
-                "ai_zones": "Adaptive climate zones (group controllers for one grow)",
-                "migrate": "Migrate device (replace hardware, keep history)",
-                "replace_soil": "Replace soil probe (swap hardware, keep history)",
-            }),
+            menu_options=await self._texts("options", "options.step.init.menu_options", menu),
         )
+
+    async def async_step_account_login(self, user_input=None):
+        self._entry.async_start_reauth(self.hass)
+        return self.async_abort(reason="reauth_started")
 
     # ── Adaptive-climate zones ────────────────────────────────────────────────
     def _controller_slots(self) -> list:
