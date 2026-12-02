@@ -26,6 +26,28 @@ READ_METHODS = ("getDevSta", "getSysSta", "getConfigFile", "getGGSDev")
 _LOGGER = logging.getLogger(__name__)
 
 
+def cloud_outlet_card_options(options: dict, all_names: dict, mac: str, slot: str | None) -> dict:
+    """Use account aliases as card defaults without replacing user choices."""
+    result = dict(options)
+    if not slot or not isinstance(all_names, dict):
+        return result
+    names = next(
+        (v for k, v in all_names.items() if str(k).lower().replace(":", "") == mac),
+        {},
+    )
+    if not isinstance(names, dict):
+        return result
+    found = False
+    for number in range(1, 6):
+        name = names.get(f"O{number}")
+        if isinstance(name, str) and name.strip():
+            result.setdefault(f"outlet_name_{slot}_{number}", name.strip())
+            found = True
+    if found:
+        result.setdefault("custom_outlet_names", "1")
+    return result
+
+
 @dataclass(frozen=True, repr=False)
 class CloudDevice:
     serial: str

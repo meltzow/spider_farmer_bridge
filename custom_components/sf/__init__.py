@@ -254,6 +254,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         DATA_PROXY: proxy,
     }
 
+    if cloud_account:
+        async def _account_changed(_hass: HomeAssistant, _source: ConfigEntry) -> None:
+            from homeassistant.helpers.dispatcher import async_dispatcher_send
+            from .const import SIGNAL_DEVICE_AVAIL_FMT
+            for mac in bus.device_display:
+                async_dispatcher_send(hass, SIGNAL_DEVICE_AVAIL_FMT.format(mac))
+
+        entry.async_on_unload(source_entry.add_update_listener(_account_changed))
+
     # ── Time-lapse: camera capture → secure storage; card scrubs/exports. ──
     # Created before platforms so the status sensor can find it. Never let this
     # optional subsystem break core bridge setup. (v3.19.358)

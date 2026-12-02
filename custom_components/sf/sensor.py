@@ -541,7 +541,16 @@ class SfAlarmSettingsSensor(SfSensor):
             entry = self.hass.config_entries.async_get_entry(self.bus.entry_id)
             opts = (entry.options or {}).get("card_options", {}) if entry else {}
             v = opts.get(self.d.mac)
-            return dict(v) if isinstance(v, dict) else {}
+            result = dict(v) if isinstance(v, dict) else {}
+            if entry and entry.data.get("transport") == "cloud_account":
+                from .cloud_transport import cloud_outlet_card_options
+                source = self.hass.config_entries.async_get_entry(entry.data.get("source_entry_id"))
+                if source and source.domain == "spider_farmer":
+                    result = cloud_outlet_card_options(
+                        result, source.data.get("outlet_names", {}), self.d.mac,
+                        self.bus._slot_cache.get(self.d.mac),
+                    )
+            return result
         except Exception:  # noqa: BLE001
             return {}
 

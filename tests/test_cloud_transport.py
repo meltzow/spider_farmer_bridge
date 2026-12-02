@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from custom_components.sf.cloud_transport import CloudDevice, CloudSession
+from custom_components.sf.cloud_transport import CloudDevice, CloudSession, cloud_outlet_card_options
 from custom_components.sf import _find_cloud_source_entry
 
 
@@ -29,6 +29,18 @@ def test_existing_login_is_found_via_public_entry_listing() -> None:
     hass = SimpleNamespace(config_entries=Entries())
     assert _find_cloud_source_entry(hass, "source") is source
     assert _find_cloud_source_entry(hass, "missing") is None
+
+
+def test_cloud_names_fill_card_defaults_without_overwriting_choices() -> None:
+    options = {"outlet_name_ac5_2": "Custom", "custom_outlet_names": "0"}
+    aliases = {"AA:BB:CC:DD:EE:FF": {"O1": "Lamp", "O2": "Fan"}}
+    assert cloud_outlet_card_options(options, aliases, "aabbccddeeff", "ac5") == {
+        "outlet_name_ac5_1": "Lamp",
+        "outlet_name_ac5_2": "Custom",
+        "custom_outlet_names": "0",
+    }
+    assert cloud_outlet_card_options({}, aliases, "aabbccddeeff", "ac5")["custom_outlet_names"] == "1"
+    assert cloud_outlet_card_options({}, aliases, "other", "ac5") == {}
 
 
 def make_session() -> tuple[CloudSession, FakeClient]:
